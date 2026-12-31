@@ -1,0 +1,504 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no" />
+<title>Mancing Senja 3D</title>
+<style>
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; user-select: none; }
+  html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #1a1210; font-family: system-ui, -apple-system, sans-serif; color: #fff; }
+  #game { position: fixed; inset: 0; width: 100%; height: 100%; }
+  #hud {
+    position: fixed; top: 12px; left: 12px; right: 12px;
+    display: flex; justify-content: space-between; gap: 8px; pointer-events: none; z-index: 10;
+  }
+  .pill {
+    background: rgba(24, 16, 13, 0.72); backdrop-filter: blur(8px);
+    border: 1px solid rgba(255, 200, 145, 0.25); border-radius: 14px;
+    padding: 8px 12px; font-size: 13px; font-weight: 700; letter-spacing: 0.3px;
+  }
+  #alert {
+    position: fixed; top: 28%; left: 50%; transform: translate(-50%, -50%) scale(0.8);
+    background: rgba(235, 68, 42, 0.92); border: 2px solid #ffe49e;
+    padding: 12px 22px; border-radius: 18px; font-size: 22px; font-weight: 900;
+    opacity: 0; transition: 0.14s ease; pointer-events: none; z-index: 20;
+    box-shadow: 0 10px 30px rgba(0,0,0,0.45);
+  }
+  #alert.show { opacity: 1; transform: translate(-50%, -50%) scale(1.06); }
+  #toast {
+    position: fixed; top: 16%; left: 50%; transform: translate(-50%, 0);
+    background: rgba(20, 14, 12, 0.85); border: 1px solid rgba(255,215,150,0.35);
+    padding: 8px 16px; border-radius: 999px; font-size: 13px; font-weight: 700;
+    opacity: 0; transition: 0.2s ease; pointer-events: none; z-index: 20; white-space: nowrap;
+  }
+  #toast.show { opacity: 1; }
+  #powerWrap {
+    position: fixed; right: 16px; bottom: 118px; width: 22px; height: 150px;
+    background: rgba(20, 14, 12, 0.72); border: 1px solid rgba(255,220,170,0.35);
+    border-radius: 999px; overflow: hidden; padding: 3px; z-index: 15;
+  }
+  #powerBar {
+    position: absolute; left: 3px; right: 3px; bottom: 3px; height: 0%;
+    border-radius: 999px; background: linear-gradient(to top, #ffb347, #ff5e3a);
+  }
+  #controls {
+    position: fixed; left: 12px; right: 12px; bottom: 14px;
+    display: grid; grid-template-columns: repeat(3, 1fr) 1.45fr; gap: 8px; z-index: 15;
+  }
+  .btn {
+    border: 1px solid rgba(255, 215, 165, 0.3); border-radius: 16px;
+    background: rgba(34, 22, 17, 0.82); color: #fff; font-weight: 800;
+    min-height: 62px; font-size: 12px; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 2px; touch-action: manipulation;
+  }
+  .btn.active { border-color: #ffd07b; background: rgba(196, 102, 34, 0.9); }
+  #actionBtn {
+    background: linear-gradient(135deg, #e07a2c, #b5451b);
+    border-color: #ffd28a; font-size: 15px;
+  }
+  #overlay {
+    position: fixed; inset: 0; background: rgba(18, 12, 10, 0.78);
+    backdrop-filter: blur(6px); display: flex; align-items: center; justify-content: center;
+    padding: 20px; z-index: 30;
+  }
+  .card {
+    max-width: 380px; width: 100%; background: rgba(33, 22, 18, 0.95);
+    border: 1px solid rgba(255, 205, 145, 0.32); border-radius: 22px;
+    padding: 22px; text-align: center;
+  }
+  .card h1 { margin: 0 0 8px; font-size: 22px; }
+  .card p { margin: 0 0 16px; font-size: 13px; color: #f0d8be; line-height: 1.5; }
+  #startBtn {
+    width: 100%; padding: 14px; border: 0; border-radius: 14px;
+    background: linear-gradient(135deg, #f0943a, #c74b1e);
+    color: #fff; font-size: 15px; font-weight: 900;
+  }
+</style>
+</head>
+<body>
+<canvas id="game"></canvas>
+
+<div id="hud">
+  <div class="pill" id="scoreHud">Skor: 0</div>
+  <div class="pill" id="catchHud">Ikan: 0</div>
+  <div class="pill" id="timeHud">01:30</div>
+</div>
+
+<div id="toast"></div>
+<div id="alert">TARIK! !</div>
+
+<div id="powerWrap"><div id="powerBar"></div></div>
+
+<div id="controls">
+  <button class="btn baitBtn active" data-bait="0">🪱 Cacing</button>
+  <button class="btn baitBtn" data-bait="1">🍤 Udang</button>
+  <button class="btn baitBtn" data-bait="2">✨ Lure</button>
+  <button class="btn" id="actionBtn">TAHAN LEMPAR</button>
+</div>
+
+<div id="overlay">
+  <div class="card">
+    <h1>Mancing Senja 3D</h1>
+    <p>Tahan <b>TAHAN LEMPAR</b> untuk kunci tenaga, lepas untuk melempar. Tunggu pelampung goyang, lalu tekan <b>TARIK!</b> saat tanda seru muncul. Waktu 90 detik.</p>
+    <button id="startBtn">Mulai Mancing</button>
+  </div>
+</div>
+
+<script type="module">
+import * as THREE from 'https://unpkg.com/three@0.165.0/build/three.module.js';
+
+const canvas = document.getElementById('game');
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.shadowMap.enabled = true;
+renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.12;
+
+const scene = new THREE.Scene();
+scene.background = new THREE.Color('#d97a4b');
+scene.fog = new THREE.FogExp2('#c97856', 0.014);
+
+const camera = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 260);
+camera.position.set(0, 4.4, 10.5);
+camera.lookAt(0, 1.1, -9);
+
+// Cahaya matahari senja satu arah + bayangan
+const sun = new THREE.DirectionalLight('#ff9e5e', 3.1);
+sun.position.set(-26, 13, -38);
+sun.castShadow = true;
+sun.shadow.mapSize.set(1024, 1024);
+sun.shadow.camera.near = 5;
+sun.shadow.camera.far = 110;
+const d = 26;
+sun.shadow.camera.left = -d; sun.shadow.camera.right = d;
+sun.shadow.camera.top = d; sun.shadow.camera.bottom = -d;
+scene.add(sun);
+
+scene.add(new THREE.HemisphereLight('#ffb884', '#3b2b24', 1.05));
+
+// Matahari senja di horizon
+const sunDisc = new THREE.Mesh(
+  new THREE.SphereGeometry(5.5, 24, 24),
+  new THREE.MeshBasicMaterial({ color: '#ffd38a', fog: false })
+);
+sunDisc.position.set(-34, 11, -95);
+scene.add(sunDisc);
+
+// Procedural wood texture + weathering lumut
+function makeWoodTexture(seed = 1, mossAmount = 0.25) {
+  const c = document.createElement('canvas');
+  c.width = 256; c.height = 256;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#5c3c28';
+  ctx.fillRect(0, 0, 256, 256);
+  for (let y = 0; y < 256; y += 2) {
+    const wave = Math.sin(y * 0.12 + seed) * 14;
+    const tone = 72 + ((Math.sin((y + wave) * 0.35) + 1) * 16);
+    ctx.fillStyle = `rgb(${tone + 26}, ${tone}, ${Math.max(24, tone - 24)})`;
+    ctx.fillRect(0, y, 256, 2);
+  }
+  for (let i = 0; i < 90; i++) {
+    const x = (Math.sin(i * 78.23 + seed) * 0.5 + 0.5) * 256;
+    const y = (Math.cos(i * 31.7 + seed) * 0.5 + 0.5) * 256;
+    const r = 4 + (i % 14);
+    const g = ctx.createRadialGradient(x, y, 1, x, y, r);
+    g.addColorStop(0, `rgba(68, 92, 46, ${mossAmount})`);
+    g.addColorStop(1, 'rgba(68, 92, 46, 0)');
+    ctx.fillStyle = g;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.fill();
+  }
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
+const woodTex = makeWoodTexture(3, 0.34);
+const woodMat = new THREE.MeshStandardMaterial({ map: woodTex, roughness: 0.88, metalness: 0.05 });
+const postMat = new THREE.MeshStandardMaterial({ map: makeWoodTexture(9, 0.55), roughness: 0.95 });
+
+// Air danau (planar-style reflection via RenderTarget)
+const rtWidth = 512, rtHeight = 256;
+const reflectRT = new THREE.WebGLRenderTarget(rtWidth, rtHeight);
+const reflectCam = new THREE.PerspectiveCamera(52, window.innerWidth / window.innerHeight, 0.1, 260);
+
+const waterGeo = new THREE.PlaneGeometry(180, 140, 64, 64);
+waterGeo.rotateX(-Math.PI / 2);
+const waterMat = new THREE.MeshStandardMaterial({
+  color: '#3e5e63',
+  roughness: 0.16,
+  metalness: 0.65,
+  map: reflectRT.texture
+});
+const water = new THREE.Mesh(waterGeo, waterMat);
+water.position.set(0, 0, -28);
+water.receiveShadow = true;
+scene.add(water);
+
+// Pegunungan latar belakang
+const mountainMat = new THREE.MeshStandardMaterial({ color: '#583e48', roughness: 0.95 });
+for (let i = 0; i < 9; i++) {
+  const h = 14 + (i % 3) * 7 + Math.sin(i * 2.1) * 4;
+  const r = 18 + (i % 2) * 8;
+  const m = new THREE.Mesh(new THREE.ConeGeometry(r, h, 7), mountainMat);
+  m.position.set(-68 + i * 17, h * 0.42 - 1.5, -72 - (i % 2) * 10);
+  m.rotation.y = i * 0.7;
+  scene.add(m);
+}
+
+// Dermaga dirakit papan satu per satu
+const dock = new THREE.Group();
+const plankGeo = new THREE.BoxGeometry(2.6, 0.14, 0.56);
+for (let i = 0; i < 16; i++) {
+  const plank = new THREE.Mesh(plankGeo, woodMat);
+  plank.position.set(0, 0.62 + Math.sin(i * 0.6) * 0.015, 7.6 - i * 0.64);
+  plank.rotation.y = (Math.sin(i * 3.1) * 0.015);
+  plank.castShadow = true;
+  plank.receiveShadow = true;
+  dock.add(plank);
+}
+const legGeo = new THREE.CylinderGeometry(0.11, 0.13, 2.2, 8);
+for (const z of [7.1, 4.2, 1.3, -1.6]) {
+  for (const x of [-1.15, 1.15]) {
+    const leg = new THREE.Mesh(legGeo, postMat);
+    leg.position.set(x, -0.35, z);
+    leg.castShadow = true;
+    dock.add(leg);
+  }
+}
+scene.add(dock);
+
+// Perahu kayu dirakit papan satu per satu di samping dermaga
+const boat = new THREE.Group();
+for (let i = -5; i <= 5; i++) {
+  const ribs = new THREE.Mesh(new THREE.BoxGeometry(1.75 - Math.abs(i) * 0.12, 0.1, 0.42), woodMat);
+  ribs.position.set(0, 0.12, i * 0.43);
+  ribs.castShadow = true;
+  boat.add(ribs);
+  for (const side of [-1, 1]) {
+    const wall = new THREE.Mesh(new THREE.BoxGeometry(0.09, 0.56, 0.45), woodMat);
+    wall.position.set(side * (0.86 - Math.abs(i) * 0.06), 0.38, i * 0.43);
+    wall.rotation.z = side * -0.18;
+    wall.castShadow = true;
+    boat.add(wall);
+  }
+}
+boat.position.set(3.4, 0.04, 1.2);
+boat.rotation.y = -0.22;
+scene.add(boat);
+
+// Instancing pinus, batu, dan ilalang di tepi danau
+const pineTrunkGeo = new THREE.CylinderGeometry(0.16, 0.26, 1.8, 6);
+const pineCrownGeo = new THREE.ConeGeometry(1.3, 3.6, 7);
+const pineTrunkMat = new THREE.MeshStandardMaterial({ color: '#473024', roughness: 0.95 });
+const pineCrownMat = new THREE.MeshStandardMaterial({ color: '#2b4732', roughness: 0.9 });
+
+const pineCount = 120;
+const trunks = new THREE.InstancedMesh(pineTrunkGeo, pineTrunkMat, pineCount);
+const crowns = new THREE.InstancedMesh(pineCrownGeo, pineCrownMat, pineCount);
+trunks.castShadow = crowns.castShadow = true;
+
+const rockGeo = new THREE.DodecahedronGeometry(0.8, 0);
+const rockMat = new THREE.MeshStandardMaterial({ color: '#5c5855', roughness: 0.92 });
+const rocks = new THREE.InstancedMesh(rockGeo, rockMat, 90);
+rocks.castShadow = rocks.receiveShadow = true;
+
+const grassGeo = new THREE.ConeGeometry(0.08, 0.85, 4);
+const grassMat = new THREE.MeshStandardMaterial({ color: '#7a7b43', roughness: 0.85 });
+const grass = new THREE.InstancedMesh(grassGeo, grassMat, 260);
+
+const dummy = new THREE.Object3D();
+for (let i = 0; i < pineCount; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  const x = side * (8 + ((i * 19) % 38));
+  const z = -42 + ((i * 29) % 56);
+  const s = 0.8 + (i % 5) * 0.25;
+  dummy.position.set(x, 0.8, z);
+  dummy.rotation.set(0, i, 0);
+  dummy.scale.set(s, s, s);
+  dummy.updateMatrix();
+  trunks.setMatrixAt(i, dummy.matrix);
+  dummy.position.y = 2.6 * s;
+  dummy.updateMatrix();
+  crowns.setMatrixAt(i, dummy.matrix);
+}
+for (let i = 0; i < 90; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  dummy.position.set(side * (3.2 + (i % 16)), 0.15, -16 + (i * 3.1) % 28);
+  dummy.rotation.set(i * 0.4, i * 0.9, 0);
+  const s = 0.4 + (i % 4) * 0.35;
+  dummy.scale.set(s, s * 0.7, s);
+  dummy.updateMatrix();
+  rocks.setMatrixAt(i, dummy.matrix);
+}
+for (let i = 0; i < 260; i++) {
+  const side = i % 2 === 0 ? -1 : 1;
+  dummy.position.set(side * (2.6 + (i % 14)), 0.28, -10 + (i * 1.7) % 22);
+  dummy.rotation.set((i % 3) * 0.1, i, 0);
+  dummy.scale.set(1, 0.7 + (i % 5) * 0.2, 1);
+  dummy.updateMatrix();
+  grass.setMatrixAt(i, dummy.matrix);
+}
+scene.add(trunks, crowns, rocks, grass);
+
+// Joran, tali, dan pelampung
+const rod = new THREE.Mesh(new THREE.CylinderGeometry(0.02, 0.055, 3.2, 8), new THREE.MeshStandardMaterial({ color: '#2b2420' }));
+rod.position.set(0.45, 1.85, 2.2);
+rod.rotation.x = -0.68;
+scene.add(rod);
+
+const bobber = new THREE.Mesh(
+  new THREE.SphereGeometry(0.16, 14, 14),
+  new THREE.MeshStandardMaterial({ color: '#ff3b2f', roughness: 0.35 })
+);
+bobber.position.set(0, 0.05, -2.5);
+scene.add(bobber);
+
+const lineGeo = new THREE.BufferGeometry().setFromPoints([
+  new THREE.Vector3(0.45, 3.1, 0.25),
+  bobber.position.clone()
+]);
+const line = new THREE.Line(lineGeo, new THREE.LineBasicMaterial({ color: '#f7f3eb' }));
+scene.add(line);
+
+// Data gameplay
+const BAITS = [
+  { name: 'Cacing', bonus: 0 },
+  { name: 'Udang', bonus: 15 },
+  { name: 'Lure', bonus: 30 }
+];
+const FISH = [
+  { name: 'Nila Senja', pts: 25, chance: 0.34 },
+  { name: 'Lele Sungai', pts: 40, chance: 0.26 },
+  { name: 'Patung Mas', pts: 65, chance: 0.18 },
+  { name: 'Toman Danau', pts: 95, chance: 0.14 },
+  { name: 'Raja Arwana', pts: 150, chance: 0.08 }
+];
+
+let state = 'idle'; // idle | charging | cast | bite | ended
+let power = 0, dir = 1, baitIdx = 0;
+let score = 0, catches = 0, timeLeft = 90;
+let biteTimer = 0, biteWindow = 0, bobPos = new THREE.Vector3(0, 0.05, -2.5);
+
+const scoreHud = document.getElementById('scoreHud');
+const catchHud = document.getElementById('catchHud');
+const timeHud = document.getElementById('timeHud');
+const powerBar = document.getElementById('powerBar');
+const actionBtn = document.getElementById('actionBtn');
+const alertEl = document.getElementById('alert');
+const toastEl = document.getElementById('toast');
+const overlay = document.getElementById('overlay');
+
+function showToast(msg) {
+  toastEl.textContent = msg;
+  toastEl.classList.add('show');
+  clearTimeout(showToast._t);
+  showToast._t = setTimeout(() => toastEl.classList.remove('show'), 1400);
+}
+
+function pickFish() {
+  const r = Math.random();
+  let acc = 0;
+  for (const f of FISH) { acc += f.chance; if (r <= acc) return f; }
+  return FISH[0];
+}
+
+document.querySelectorAll('.baitBtn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    baitIdx = Number(btn.dataset.bait);
+    document.querySelectorAll('.baitBtn').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    showToast(`Umpan: ${BAITS[baitIdx].name}`);
+  });
+});
+
+function startCharge() {
+  if (state === 'ended') return;
+  if (state === 'bite') {
+    const fish = pickFish();
+    const pts = fish.pts + BAITS[baitIdx].bonus;
+    score += pts; catches += 1;
+    alertEl.classList.remove('show');
+    showToast(`Dapat ${fish.name}! +${pts}`);
+    state = 'idle';
+    actionBtn.textContent = 'TAHAN LEMPAR';
+    updateHud();
+    return;
+  }
+  if (state === 'idle') {
+    state = 'charging';
+    power = 0; dir = 1;
+    actionBtn.textContent = 'LEPAS LEMPAR';
+  }
+}
+
+function releaseCast() {
+  if (state !== 'charging') return;
+  const dist = -3.5 - power * 13.5;
+  bobPos.set((Math.random() - 0.5) * 3.2, 0.04, dist);
+  state = 'cast';
+  biteTimer = Math.max(1.1, 3.8 - power * 1.4 - baitIdx * 0.25);
+  actionBtn.textContent = 'MENUNGGU...';
+  power = 0;
+  powerBar.style.height = '0%';
+}
+
+actionBtn.addEventListener('pointerdown', (e) => { e.preventDefault(); startCharge(); });
+actionBtn.addEventListener('pointerup', (e) => { e.preventDefault(); releaseCast(); });
+actionBtn.addEventListener('pointercancel', releaseCast);
+
+document.getElementById('startBtn').addEventListener('click', () => {
+  score = 0; catches = 0; timeLeft = 90; state = 'idle';
+  overlay.style.display = 'none';
+  actionBtn.textContent = 'TAHAN LEMPAR';
+  updateHud();
+});
+
+function updateHud() {
+  scoreHud.textContent = `Skor: ${score}`;
+  catchHud.textContent = `Ikan: ${catches}`;
+  const m = String(Math.floor(timeLeft / 60)).padStart(2, '0');
+  const s = String(Math.floor(timeLeft % 60)).padStart(2, '0');
+  timeHud.textContent = `${m}:${s}`;
+}
+
+let last = performance.now();
+function loop(now) {
+  requestAnimationFrame(loop);
+  const dt = Math.min(0.05, (now - last) / 1000);
+  last = now;
+
+  if (overlay.style.display === 'none' && state !== 'ended') {
+    timeLeft = Math.max(0, timeLeft - dt);
+    updateHud();
+    if (timeLeft <= 0) {
+      state = 'ended';
+      alertEl.classList.remove('show');
+      overlay.querySelector('h1').textContent = 'Waktu Habis!';
+      overlay.querySelector('p').innerHTML = `Total Skor: <b>${score}</b><br>Ikan Tertangkap: <b>${catches}</b>`;
+      document.getElementById('startBtn').textContent = 'Main Lagi';
+      overlay.style.display = 'flex';
+    }
+  }
+
+  if (state === 'charging') {
+    power += dir * dt * 1.15;
+    if (power >= 1) { power = 1; dir = -1; }
+    if (power <= 0) { power = 0; dir = 1; }
+    powerBar.style.height = `${Math.round(power * 100)}%`;
+  } else if (state === 'cast') {
+    biteTimer -= dt;
+    bobber.position.lerp(bobPos, 0.14);
+    bobber.position.y = 0.05 + Math.sin(now * 0.008) * 0.06;
+    if (biteTimer <= 0) {
+      state = 'bite';
+      biteWindow = 1.65;
+      alertEl.classList.add('show');
+      actionBtn.textContent = 'TARIK! !';
+    }
+  } else if (state === 'bite') {
+    biteWindow -= dt;
+    bobber.position.y = -0.05 + Math.sin(now * 0.045) * 0.22;
+    if (biteWindow <= 0) {
+      alertEl.classList.remove('show');
+      showToast('Ikan lepas!');
+      state = 'idle';
+      actionBtn.textContent = 'TAHAN LEMPAR';
+    }
+  } else {
+    bobber.position.lerp(new THREE.Vector3(0, 0.05, -2.5), 0.12);
+    bobber.position.y = 0.05 + Math.sin(now * 0.005) * 0.04;
+  }
+
+  boat.position.y = 0.03 + Math.sin(now * 0.0022) * 0.04;
+  boat.rotation.z = Math.sin(now * 0.0018) * 0.025;
+
+  const posAttr = line.geometry.attributes.position;
+  posAttr.setXYZ(0, 0.45, 3.1, 0.25);
+  posAttr.setXYZ(1, bobber.position.x, bobber.position.y + 0.12, bobber.position.z);
+  posAttr.needsUpdate = true;
+
+  // Render pantulan air sederhana
+  water.visible = false;
+  reflectCam.position.copy(camera.position);
+  reflectCam.position.y = -camera.position.y;
+  reflectCam.lookAt(0, -1.1, -9);
+  renderer.setRenderTarget(reflectRT);
+  renderer.render(scene, reflectCam);
+  renderer.setRenderTarget(null);
+  water.visible = true;
+
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(loop);
+
+window.addEventListener('resize', () => {
+  camera.aspect = window.innerWidth / window.innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(window.innerWidth, window.innerHeight);
+});
+</script>
+</body>
+</html>
